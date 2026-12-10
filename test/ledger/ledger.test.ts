@@ -95,6 +95,20 @@ describe("bank mechanics", () => {
     });
   });
 
+  it("multi-match: NONE is dropped when another rule with the winning decision gives a real reason", async () => {
+    const rules = [
+      { id: "n1", priority: 1, body: body({ all: [] }, "HOLD", "NONE") },
+      { id: "h1", priority: 2, body: body({ all: [] }, "HOLD", "MULE_ACTIVITY") },
+      { id: "n2", priority: 3, body: body({ all: [] }, "HOLD", "NONE") },
+    ];
+    const b = new NightBuilder("S-mm3");
+    const c = coordinatorFor(b);
+    await c.submit(b.start([["A-1", "C-1", 500]], rules));
+    expect((await c.submit(b.transfer("A-1", "C-1", 1))).body).toMatchObject({
+      decision: "HOLD", reason_codes: ["MULE_ACTIVITY"], matched_rules: ["n1", "h1", "n2"],
+    });
+  });
+
   it("default with non-APPROVE decision and a failed start compile keeps default", async () => {
     const b = new NightBuilder("S-def");
     const c = coordinatorFor(b);
