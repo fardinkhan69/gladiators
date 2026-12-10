@@ -1,0 +1,12 @@
+node_modules
+.env
+.env.*
+.git
+.agents
+.claude
+.vscode
+test
+problem_set
+coverage
+*.log
+.DS_Store

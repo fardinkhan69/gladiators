@@ -1,0 +1,1 @@
+ALTER TABLE "night_watch"."events" ADD COLUMN "compiled_rules" jsonb;

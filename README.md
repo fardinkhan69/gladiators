@@ -10,3 +10,31 @@ The [implementation plan](PLAN.md) covers the BYTE CITY preliminary problem. The
 4. Run `npm run db:check` to verify that the six application tables are accessible.
 
 Application tables live in `night_watch`. Migration history lives in `night_watch_migrations`. To change the schema, edit [schema.ts](src/db/schema.ts), run `npm run db:generate`, review the generated SQL and run `npm run typecheck` before applying the migration.
+
+## Running the service
+
+```
+npm ci
+npm test                       # unit + Night 0 replay with a deterministic translator
+npm run dev                    # local server on :3000 (reads .env)
+node scripts/replay-n0.ts http://localhost:3000            # live Night 0 replay (fresh session id)
+node --env-file=.env scripts/compile-corpus.ts             # live translation accuracy per provider
+```
+
+Environment: `DATABASE_URL` (Neon, optional — enables the journal and restart recovery), `PORT`, and the rule compiler's LLM:
+
+- **OpenAI-standard (default path):** `LLM_API_KEY`, `LLM_MODEL`, `LLM_BASE_URL` (any `/chat/completions` API; if empty, `sk-or-…` keys go to OpenRouter, others to OpenAI). Switch providers by changing the key and base URL.
+- `COMPILE_BUDGET_MS` (default 6500): raise it for slow free models.
+- `LLM_POOL` (optional, overrides `LLM_MODEL`): comma list of `openai:<model>` / `google:<model>` / `groq:<model>`, `@<ms>` = start as a delayed hedge. `google:`/`groq:` need `GOOGLE_GENERATIVE_AI_API_KEY` / `GROQ_API_KEY`.
+
+## Deploy (Render, Docker)
+
+1. New → Web Service → this repo, runtime **Docker**, region **Ohio** (Neon is us-east-2), one instance.
+2. Health check path `/health`. Set the environment variables above (not `PORT`; Render sets it).
+3. Before the first deploy: `npm run db:migrate` against the Neon URL.
+4. Keep it awake for the whole evaluation: an external monitor (UptimeRobot / cron-job.org) GETs `/health` every 5 minutes.
+5. Smoke: `node scripts/replay-n0.ts https://<service>.onrender.com` → `ALL 7 OK`.
+
+## Architecture in one paragraph
+
+`POST /decide` → strict validator (exact 400 codes) → per-night coordinator (pending map keyed by seq, one drain loop, gap timer, duplicate/409 by canonical JSON) → START/UPDATE compile the English rules once per text through a hedged LLM pool into a JSON condition tree (cached) → every other event runs a pure deterministic transition (`src/engine`): credits, frozen/funds gates, rule scan with strict operators, hold capacity per Dhaka hour, freeze, ledger effects, analyst verdicts. Each consumed seq is appended to a Postgres journal in the background; on boot the journal is replayed (no AI calls) to restore every night.

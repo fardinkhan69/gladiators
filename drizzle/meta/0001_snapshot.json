@@ -1,0 +1,516 @@
+{
+  "id": "e8e5247f-ace0-42e9-a29e-0e0cfc81c052",
+  "prevId": "1a6e1646-d14a-45ad-b4f9-1149cbd55afd",
+  "version": "7",
+  "dialect": "postgresql",
+  "tables": {
+    "night_watch.accounts": {
+      "name": "accounts",
+      "schema": "night_watch",
+      "columns": {
+        "session_id": {
+          "name": "session_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "account_id": {
+          "name": "account_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "customer_id": {
+          "name": "customer_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "opening_balance": {
+          "name": "opening_balance",
+          "type": "numeric",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "available_balance": {
+          "name": "available_balance",
+          "type": "numeric",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "frozen": {
+          "name": "frozen",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "accounts_session_id_sessions_session_id_fk": {
+          "name": "accounts_session_id_sessions_session_id_fk",
+          "tableFrom": "accounts",
+          "tableTo": "sessions",
+          "schemaTo": "night_watch",
+          "columnsFrom": [
+            "session_id"
+          ],
+          "columnsTo": [
+            "session_id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "accounts_session_id_account_id_pk": {
+          "name": "accounts_session_id_account_id_pk",
+          "columns": [
+            "session_id",
+            "account_id"
+          ]
+        }
+      },
+      "uniqueConstraints": {
+        "accounts_session_id_customer_id_unique": {
+          "name": "accounts_session_id_customer_id_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "session_id",
+            "customer_id"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "opening_balance_valid": {
+          "name": "opening_balance_valid",
+          "value": "\"night_watch\".\"accounts\".\"opening_balance\" >= 0 AND \"night_watch\".\"accounts\".\"opening_balance\" = trunc(\"night_watch\".\"accounts\".\"opening_balance\")"
+        },
+        "available_balance_valid": {
+          "name": "available_balance_valid",
+          "value": "\"night_watch\".\"accounts\".\"available_balance\" >= 0 AND \"night_watch\".\"accounts\".\"available_balance\" = trunc(\"night_watch\".\"accounts\".\"available_balance\")"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "night_watch.events": {
+      "name": "events",
+      "schema": "night_watch",
+      "columns": {
+        "session_id": {
+          "name": "session_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "seq": {
+          "name": "seq",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "event_type": {
+          "name": "event_type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "ts": {
+          "name": "ts",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "payload_json": {
+          "name": "payload_json",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "http_status": {
+          "name": "http_status",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "response_body": {
+          "name": "response_body",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "compiled_rules": {
+          "name": "compiled_rules",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "events_session_id_sessions_session_id_fk": {
+          "name": "events_session_id_sessions_session_id_fk",
+          "tableFrom": "events",
+          "tableTo": "sessions",
+          "schemaTo": "night_watch",
+          "columnsFrom": [
+            "session_id"
+          ],
+          "columnsTo": [
+            "session_id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "events_session_id_seq_pk": {
+          "name": "events_session_id_seq_pk",
+          "columns": [
+            "session_id",
+            "seq"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "night_watch.fraud_payees": {
+      "name": "fraud_payees",
+      "schema": "night_watch",
+      "columns": {
+        "session_id": {
+          "name": "session_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "payee_account_id": {
+          "name": "payee_account_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "fraud_payees_session_id_sessions_session_id_fk": {
+          "name": "fraud_payees_session_id_sessions_session_id_fk",
+          "tableFrom": "fraud_payees",
+          "tableTo": "sessions",
+          "schemaTo": "night_watch",
+          "columnsFrom": [
+            "session_id"
+          ],
+          "columnsTo": [
+            "session_id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "fraud_payees_session_id_payee_account_id_pk": {
+          "name": "fraud_payees_session_id_payee_account_id_pk",
+          "columns": [
+            "session_id",
+            "payee_account_id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "night_watch.hold_hours": {
+      "name": "hold_hours",
+      "schema": "night_watch",
+      "columns": {
+        "session_id": {
+          "name": "session_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "hour_start": {
+          "name": "hour_start",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "used_count": {
+          "name": "used_count",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "hold_hours_session_id_sessions_session_id_fk": {
+          "name": "hold_hours_session_id_sessions_session_id_fk",
+          "tableFrom": "hold_hours",
+          "tableTo": "sessions",
+          "schemaTo": "night_watch",
+          "columnsFrom": [
+            "session_id"
+          ],
+          "columnsTo": [
+            "session_id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "hold_hours_session_id_hour_start_pk": {
+          "name": "hold_hours_session_id_hour_start_pk",
+          "columns": [
+            "session_id",
+            "hour_start"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "quota_nonnegative": {
+          "name": "quota_nonnegative",
+          "value": "\"night_watch\".\"hold_hours\".\"used_count\" >= 0"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "night_watch.holds": {
+      "name": "holds",
+      "schema": "night_watch",
+      "columns": {
+        "session_id": {
+          "name": "session_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "ref_seq": {
+          "name": "ref_seq",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "sender_id": {
+          "name": "sender_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "internal_receiver_id": {
+          "name": "internal_receiver_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "amount": {
+          "name": "amount",
+          "type": "numeric",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "state": {
+          "name": "state",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "resolved_by_seq": {
+          "name": "resolved_by_seq",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "holds_session_id_sessions_session_id_fk": {
+          "name": "holds_session_id_sessions_session_id_fk",
+          "tableFrom": "holds",
+          "tableTo": "sessions",
+          "schemaTo": "night_watch",
+          "columnsFrom": [
+            "session_id"
+          ],
+          "columnsTo": [
+            "session_id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "holds_session_id_ref_seq_events_session_id_seq_fk": {
+          "name": "holds_session_id_ref_seq_events_session_id_seq_fk",
+          "tableFrom": "holds",
+          "tableTo": "events",
+          "schemaTo": "night_watch",
+          "columnsFrom": [
+            "session_id",
+            "ref_seq"
+          ],
+          "columnsTo": [
+            "session_id",
+            "seq"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "holds_session_id_resolved_by_seq_events_session_id_seq_fk": {
+          "name": "holds_session_id_resolved_by_seq_events_session_id_seq_fk",
+          "tableFrom": "holds",
+          "tableTo": "events",
+          "schemaTo": "night_watch",
+          "columnsFrom": [
+            "session_id",
+            "resolved_by_seq"
+          ],
+          "columnsTo": [
+            "session_id",
+            "seq"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "holds_session_id_sender_id_accounts_session_id_account_id_fk": {
+          "name": "holds_session_id_sender_id_accounts_session_id_account_id_fk",
+          "tableFrom": "holds",
+          "tableTo": "accounts",
+          "schemaTo": "night_watch",
+          "columnsFrom": [
+            "session_id",
+            "sender_id"
+          ],
+          "columnsTo": [
+            "session_id",
+            "account_id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "holds_session_id_internal_receiver_id_accounts_session_id_account_id_fk": {
+          "name": "holds_session_id_internal_receiver_id_accounts_session_id_account_id_fk",
+          "tableFrom": "holds",
+          "tableTo": "accounts",
+          "schemaTo": "night_watch",
+          "columnsFrom": [
+            "session_id",
+            "internal_receiver_id"
+          ],
+          "columnsTo": [
+            "session_id",
+            "account_id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "holds_session_id_ref_seq_pk": {
+          "name": "holds_session_id_ref_seq_pk",
+          "columns": [
+            "session_id",
+            "ref_seq"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "hold_amount_valid": {
+          "name": "hold_amount_valid",
+          "value": "\"night_watch\".\"holds\".\"amount\" > 0 AND \"night_watch\".\"holds\".\"amount\" = trunc(\"night_watch\".\"holds\".\"amount\")"
+        },
+        "hold_resolution_valid": {
+          "name": "hold_resolution_valid",
+          "value": "(\"night_watch\".\"holds\".\"state\" = 'OPEN' AND \"night_watch\".\"holds\".\"resolved_by_seq\" IS NULL)\n    OR (\"night_watch\".\"holds\".\"state\" IN ('CAPTURED', 'RELEASED') AND \"night_watch\".\"holds\".\"resolved_by_seq\" IS NOT NULL)"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "night_watch.sessions": {
+      "name": "sessions",
+      "schema": "night_watch",
+      "columns": {
+        "session_id": {
+          "name": "session_id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "next_seq": {
+          "name": "next_seq",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "ended": {
+          "name": "ended",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "night_start": {
+          "name": "night_start",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "night_end": {
+          "name": "night_end",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "hold_capacity_per_hour": {
+          "name": "hold_capacity_per_hour",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "gap_timeout_ms": {
+          "name": "gap_timeout_ms",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "active_ruleset": {
+          "name": "active_ruleset",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    }
+  },
+  "enums": {},
+  "schemas": {
+    "night_watch": "night_watch"
+  },
+  "sequences": {},
+  "roles": {},
+  "policies": {},
+  "views": {},
+  "_meta": {
+    "columns": {},
+    "schemas": {},
+    "tables": {}
+  }
+}

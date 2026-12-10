@@ -43,6 +43,8 @@ export const events = nightWatch.table("events", {
   payloadJson: text("payload_json").notNull(),
   httpStatus: integer("http_status").notNull(),
   responseBody: text("response_body").notNull(),
+  // Active ruleset produced by a successful SESSION_START / RULES_UPDATE (null otherwise).
+  compiledRules: jsonb("compiled_rules"),
 }, (t) => [primaryKey({ columns: [t.sessionId, t.seq] })]);
 
 export const holds = nightWatch.table("holds", {

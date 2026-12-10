@@ -8,6 +8,13 @@
       "when": 1796907517528,
       "tag": "0000_night_watch_initial",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796908984791,
+      "tag": "0001_events_compiled_rules",
+      "breakpoints": true
     }
   ]
 }

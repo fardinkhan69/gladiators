@@ -4,20 +4,35 @@
   "private": true,
   "type": "module",
   "dependencies": {
+    "@ai-sdk/google": "^4.0.137",
+    "@ai-sdk/groq": "^4.0.94",
+    "ai": "^7.1.4",
     "drizzle-orm": "^0.45.0",
-    "pg": "^8.16.3"
+    "express": "^5.3.0",
+    "pg": "^8.16.3",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@types/express": "^5.0.6",
     "@types/node": "^22.18.0",
     "@types/pg": "^8.15.5",
+    "@types/supertest": "^7.2.1",
     "drizzle-kit": "^0.31.5",
-    "typescript": "^5.9.3"
+    "supertest": "^7.3.2",
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.2"
   },
-  "engines": { "node": ">=22.18.0" },
+  "engines": {
+    "node": ">=22.18.0"
+  },
   "scripts": {
     "typecheck": "tsc --noEmit",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "node --env-file-if-exists=.env scripts/migrate.ts",
-    "db:check": "node --env-file-if-exists=.env scripts/check-db.ts"
+    "db:check": "node --env-file-if-exists=.env scripts/check-db.ts",
+    "start": "node src/server.ts",
+    "dev": "node --env-file-if-exists=.env --watch src/server.ts",
+    "test": "vitest run",
+    "probe:llm": "node --env-file=.env scripts/probe-llm.ts"
   }
 }
