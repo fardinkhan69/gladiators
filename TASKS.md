@@ -6,12 +6,12 @@ Plan written at 19:10. Submissions lock at **22:00**. [PLAN.md](PLAN.md) remains
 
 | Topic | Decision |
 |---|---|
-| Multiple matching rules | Final decision is the strongest one matched: DECLINE > HOLD > APPROVE. `reason_codes` lists the distinct reasons of **all** matched rules in evaluation order. NONE is dropped unless it is the only reason. The default applies only when nothing matched. This logic lives in one function (`aggregate()`) so it can be changed quickly. |
+| Multiple matching rules | Final decision is the strongest one matched: DECLINE > HOLD > APPROVE. **Organizer clarification:** `reason_codes` lists the distinct reasons of only the matched rules whose decision equals the winning decision, in evaluation order (`matched_rules` still lists every matched rule). NONE is dropped unless it is the only reason. The default applies only when nothing matched. This logic lives in one function (`aggregate()`) so it can be changed quickly. |
 | Rule compiler | Gemini Flash and Groq `openai/gpt-oss-120b`, both called through the Vercel AI SDK (`@ai-sdk/google` and `@ai-sdk/groq`) using `generateObject`. Both providers are called **concurrently** and the first output that validates wins. The deadline is 6 s from receipt. Model IDs come from environment variables. |
 | State | The engine is in memory in one process and is the authority. Each committed event (payload, compiled rules, exact status and body) is written as **one INSERT** into `night_watch.events` before the reply. On restart, nights are rebuilt by replaying the journal through the same pure transition code, with no AI calls. The `accounts`, `holds`, `hold_hours` and `fraud_payees` tables are not used. |
 | Hosting | Render free tier with Docker and one instance. Mitigation: an external pinger (UptimeRobot or cron-job.org) hits `/health` every 5 min from 22:00 on 10 Dec until 22:00 on 12 Dec, so the instance never sleeps. |
 | Numbers | JS `number` with `Number.isSafeInteger` checks. `txn.amount_pct_of_monthly_avg` uses BigInt. The lossless JSON parser from PLAN.md is cut. |
-| Other gaps in PLAN §10 | Adopted as written: gap algorithm, canonical-JSON duplicate identity, rule field scope, future `ref_seq` treated as a no-op. |
+| Other gaps in PLAN §10 | Adopted as written: gap algorithm, canonical-JSON duplicate identity (organizer clarification: only `received_at` may differ between duplicates), rule field scope, future `ref_seq` treated as a no-op. |
 
 ## Module map (target layout)
 

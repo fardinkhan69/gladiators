@@ -49,6 +49,25 @@ describe("ordering, gaps and idempotency", () => {
     expect(await c.submit({ ...e2, memo: "x" })).toEqual({ status: 409, body: { error: "PAYLOAD_MISMATCH" } });
   });
 
+  it("treats a copy that differs only in received_at as a duplicate, pending or committed", async () => {
+    const b = new NightBuilder("S-dup-rx");
+    const c = coordinatorFor(b);
+    await c.submit(b.start([["A-1", "C-1", 1000]]));
+    const e2 = b.transfer("A-1", "C-1", 100);
+    const e3 = b.transfer("A-1", "C-1", 100);
+    const p3a = c.submit(e3);
+    const p3b = c.submit({ ...e3, received_at: "2026-12-10T23:59:59+06:00" });
+    const r2 = await c.submit(e2);
+    const [a, bb] = await Promise.all([p3a, p3b]);
+    expect(bb).toEqual(a);
+    expect(a.body).toMatchObject({ balance_after: 800 });
+    // committed: late redelivery with a new received_at replays the stored reply, no second debit
+    expect(await c.submit({ ...e2, received_at: "2026-12-11T01:00:00+06:00" })).toEqual(r2);
+    // any other field change is still a mismatch
+    expect(await c.submit({ ...e2, received_at: "2026-12-11T01:00:00+06:00", ts: "2026-12-11T01:00:00+06:00" }))
+      .toEqual({ status: 409, body: { error: "PAYLOAD_MISMATCH" } });
+  });
+
   it("rejects unknown session and unknown accounts without consuming the seq", async () => {
     const b = new NightBuilder("S-unk");
     const c = coordinatorFor(b);

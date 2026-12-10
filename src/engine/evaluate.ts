@@ -49,15 +49,18 @@ export interface RuleOutcome {
 }
 
 /**
- * Multi-match policy (decided 10 Dec 19:10, see TASKS.md): strongest decision wins;
- * reasons = distinct reasons of all matched rules in evaluation order, NONE only if nothing else.
+ * Multi-match policy (organizer clarification): strictest decision wins (DECLINE > HOLD > APPROVE);
+ * reasons = distinct reasons of the matched rules whose decision is that winning decision,
+ * in evaluation order, NONE only if nothing else.
  */
 export function aggregate(matched: CompiledRule[], def: ActiveRuleset["default"]): RuleOutcome {
   if (!matched.length) return { decision: def.decision, reasons: [def.reason], matched, freeze: false };
   let decision: Decision = "APPROVE";
   for (const r of matched) if (SEVERITY[r.decision] > SEVERITY[decision]) decision = r.decision;
   const reasons: string[] = [];
-  for (const r of matched) if (r.reason !== "NONE" && !reasons.includes(r.reason)) reasons.push(r.reason);
+  for (const r of matched) {
+    if (r.decision === decision && r.reason !== "NONE" && !reasons.includes(r.reason)) reasons.push(r.reason);
+  }
   if (!reasons.length) reasons.push("NONE");
   const freeze = decision === "DECLINE" && matched.some((r) => r.decision === "DECLINE" && r.freeze);
   return { decision, reasons, matched, freeze };

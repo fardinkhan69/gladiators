@@ -62,7 +62,7 @@ describe("bank mechanics", () => {
       .toMatchObject({ decision: "APPROVE", reason_codes: ["NONE"], balance_after: 505 });
   });
 
-  it("multi-match: strongest decision, ordered distinct reasons, stop includes its rule", async () => {
+  it("multi-match: strictest decision, reasons only from rules with that decision, stop includes its rule", async () => {
     const rules = [
       { id: "b", priority: 5, body: body({ all: [] }, "HOLD", "ACCOUNT_TAKEOVER") },
       { id: "a", priority: 5, body: body({ all: [] }, "APPROVE", "NONE") },
@@ -74,8 +74,24 @@ describe("bank mechanics", () => {
     await c.submit(b.start([["A-1", "C-1", 500]], rules));
     const r = await c.submit(b.transfer("A-1", "C-1", 1));
     expect(r.body).toMatchObject({
-      decision: "DECLINE", reason_codes: ["ACCOUNT_TAKEOVER", "MULE_ACTIVITY"], matched_rules: ["a", "b", "c"], actions: [],
+      decision: "DECLINE", reason_codes: ["MULE_ACTIVITY"], matched_rules: ["a", "b", "c"], actions: [],
       facts: { "f.out_count_10m": 0 }, balance_after: 500,
+    });
+  });
+
+  it("multi-match: distinct reasons of every rule sharing the winning decision, in evaluation order", async () => {
+    const rules = [
+      { id: "h", priority: 1, body: body({ all: [] }, "HOLD", "SOCIAL_ENGINEERING_SCAM") },
+      { id: "d2", priority: 3, body: body({ all: [] }, "DECLINE", "CARD_TESTING") },
+      { id: "d1", priority: 2, body: body({ all: [] }, "DECLINE", "ACCOUNT_TAKEOVER") },
+      { id: "d3", priority: 4, body: body({ all: [] }, "DECLINE", "ACCOUNT_TAKEOVER") },
+      { id: "h2", priority: 5, body: body({ all: [] }, "HOLD", "MULE_ACTIVITY") },
+    ];
+    const b = new NightBuilder("S-mm2");
+    const c = coordinatorFor(b);
+    await c.submit(b.start([["A-1", "C-1", 500]], rules));
+    expect((await c.submit(b.transfer("A-1", "C-1", 1))).body).toMatchObject({
+      decision: "DECLINE", reason_codes: ["ACCOUNT_TAKEOVER", "CARD_TESTING"], matched_rules: ["h", "d1", "d2", "d3", "h2"],
     });
   });
 

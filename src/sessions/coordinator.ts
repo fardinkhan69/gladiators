@@ -35,6 +35,16 @@ export function canonical(v: unknown): string {
   return stringifyExact(v);
 }
 
+/**
+ * Duplicate identity (organizer clarification): same session_id, seq and payload;
+ * only received_at may differ between copies.
+ */
+export function sameDelivery(a: string, b: string): boolean {
+  if (a === b) return true;
+  const strip = (c: string) => canonical({ ...(parseExact(c) as Record<string, unknown>), received_at: undefined });
+  return strip(a) === strip(b);
+}
+
 export interface Options {
   translate: Translate;
   journal?: Journal;
@@ -82,13 +92,13 @@ export class Coordinator {
     if (s) {
       const done = s.committed.get(ev.seq);
       if (done) {
-        return Promise.resolve(done.canon === canon
+        return Promise.resolve(sameDelivery(done.canon, canon)
           ? { status: done.status, body: parseExact(done.text) }
           : err(409, "PAYLOAD_MISMATCH"));
       }
       const p = s.pending.get(ev.seq);
       if (p) {
-        if (p.canon !== canon) return Promise.resolve(err(409, "PAYLOAD_MISMATCH"));
+        if (!sameDelivery(p.canon, canon)) return Promise.resolve(err(409, "PAYLOAD_MISMATCH"));
         return new Promise((res) => p.waiters.push(res));
       }
       if (ev.seq < s.cursor) return Promise.resolve(err(409, "STALE_SEQ"));

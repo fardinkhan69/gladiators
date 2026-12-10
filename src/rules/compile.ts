@@ -163,8 +163,14 @@ export function providerFromSpec(spec: string): Provider | null {
   const [kind, ...rest] = main!.split(":");
   const id = rest.join(":");
   const hedgeMs = hedge ? Number(hedge) : undefined;
-  if (kind === "openai" && process.env.LLM_API_KEY) {
-    return { name: spec, call: openAiChat(id, process.env.LLM_API_KEY), hedgeMs };
+  // openai:<model> uses LLM_API_KEY; openai2:<model> uses LLM_API_KEY_2 (and LLM_BASE_URL_2 if set), etc.
+  const oa = /^openai(\d*)$/.exec(kind ?? "");
+  if (oa) {
+    const suffix = oa[1] && oa[1] !== "1" ? `_${oa[1]}` : "";
+    const key = process.env[`LLM_API_KEY${suffix}`];
+    if (!key) return null;
+    const base = process.env[`LLM_BASE_URL${suffix}`]?.trim().replace(/\/+$/, "") || openAiBaseUrl(key);
+    return { name: spec, call: openAiChat(id, key, base), hedgeMs };
   }
   if (kind === "google" && process.env.GOOGLE_GENERATIVE_AI_API_KEY) {
     const google = createGoogleGenerativeAI({ apiKey: process.env.GOOGLE_GENERATIVE_AI_API_KEY });
