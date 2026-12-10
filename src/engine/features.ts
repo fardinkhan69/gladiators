@@ -1,8 +1,9 @@
+import { compactInteger, isNumeric, type Integer } from "../http/integers.ts";
 import { BUILTINS, FEATURE_BY_NAME, KEY_PATH, MONEY_OUT_TYPES, type FeatureKey, type FeatureSpec, type FilterName } from "../rules/catalog.ts";
 import type { Ev } from "../http/validate.ts";
 
 export const MISSING: unique symbol = Symbol("missing");
-export type Scalar = string | number | boolean;
+export type Scalar = string | Integer | boolean;
 export type FactValue = Scalar | typeof MISSING;
 
 /** Walk a path; absent, null, objects and arrays are missing. */
@@ -13,7 +14,7 @@ export function getPath(ev: Record<string, unknown>, path: readonly string[]): F
     if (!Object.prototype.hasOwnProperty.call(cur, p)) return MISSING;
     cur = (cur as Record<string, unknown>)[p];
   }
-  if (typeof cur === "string" || typeof cur === "number" || typeof cur === "boolean") return cur;
+  if (typeof cur === "string" || isNumeric(cur) || typeof cur === "boolean") return cur;
   return MISSING;
 }
 
@@ -48,8 +49,8 @@ function passes(ev: Ev, filter: FilterName | undefined): boolean {
     case undefined: return true;
     case "failed": return ev.success === false;
     case "succeeded": return ev.success === true;
-    case "amount_ge_10000": return typeof ev.amount === "number" && ev.amount >= 10000;
-    case "amount_le_100": return typeof ev.amount === "number" && ev.amount <= 100;
+    case "amount_ge_10000": return isNumeric(ev.amount) && ev.amount >= 10000;
+    case "amount_le_100": return isNumeric(ev.amount) && ev.amount <= 100;
     case "new_payee": return getPath(ev, ["counterparty", "first_seen"]) === MISSING;
   }
 }
@@ -80,13 +81,13 @@ export function computeFeature(spec: FeatureSpec, cur: Ev, hist: History): FactV
       return s.size;
     }
     case "sum": {
-      let sum = 0;
-      for (const e of items) if (typeof e.amount === "number") sum += e.amount;
-      return sum;
+      let sum = 0n;
+      for (const e of items) if (isNumeric(e.amount)) sum += BigInt(e.amount);
+      return compactInteger(sum);
     }
     case "max": {
-      let best: number | null = null;
-      for (const e of items) if (typeof e.amount === "number" && (best === null || e.amount > best)) best = e.amount;
+      let best: Integer | null = null;
+      for (const e of items) if (isNumeric(e.amount) && (best === null || e.amount > best)) best = e.amount;
       return best === null ? MISSING : best;
     }
     case "latest": {
@@ -101,7 +102,7 @@ export function computeFeature(spec: FeatureSpec, cur: Ev, hist: History): FactV
 }
 
 export interface BankView {
-  balanceOf(accountId: string): number | undefined;
+  balanceOf(accountId: string): Integer | undefined;
   isFraudPayee(accountId: string): boolean;
 }
 
@@ -119,7 +120,7 @@ export function computeBuiltin(name: string, ev: Ev, hist: History, bank: BankVi
     case "account.balance": {
       if (!isOut(ev)) return MISSING;
       const b = bank.balanceOf(String(ev.account_id));
-      return b === undefined ? MISSING : b;
+      return typeof b === "bigint" ? compactInteger(b) : b ?? MISSING;
     }
     case "txn.hour": return isOut(ev) ? Number(ev.ts.slice(11, 13)) : MISSING;
     case "txn.geo_is_home": {
@@ -128,10 +129,10 @@ export function computeBuiltin(name: string, ev: Ev, hist: History, bank: BankVi
       return home === MISSING ? MISSING : ev.geo === home;
     }
     case "txn.amount_pct_of_monthly_avg": {
-      if (!isOut(ev) || typeof ev.amount !== "number") return MISSING;
+      if (!isOut(ev) || !isNumeric(ev.amount)) return MISSING;
       const avg = getPath(ev, ["customer", "avg_monthly_out"]);
-      if (typeof avg !== "number") return MISSING;
-      return Number((BigInt(ev.amount) * 100n) / BigInt(Math.max(1, avg)));
+      if (!isNumeric(avg)) return MISSING;
+      return compactInteger((BigInt(ev.amount) * 100n) / BigInt(avg > 0 ? avg : 1));
     }
     case "counterparty.is_new":
       return transfer && cp ? cp.first_seen === null || cp.first_seen === undefined : MISSING;

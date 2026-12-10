@@ -1,19 +1,20 @@
+import { compactInteger, type Integer } from "../http/integers.ts";
 import type { Ev } from "../http/validate.ts";
 import type { ActiveRuleset } from "../rules/ast.ts";
 import { MONEY_IN_TYPES, MONEY_OUT_TYPES, isKnownFact } from "../rules/catalog.ts";
 import { History, MISSING, computeFact, type FactValue } from "./features.ts";
 import { makeResolver, runRules } from "./evaluate.ts";
 
-export interface Account { customerId: string; balance: number; frozen: boolean }
-interface Hold { sender: string; receiver: string | null; amount: number; open: boolean }
+export interface Account { customerId: string; balance: bigint; frozen: boolean }
+interface Hold { sender: string; receiver: string | null; amount: bigint; open: boolean }
 
 export interface DecideBody {
   decision: "APPROVE" | "HOLD" | "DECLINE";
   reason_codes: string[];
   matched_rules: string[];
   actions: { type: "FREEZE"; account_id: string }[];
-  balance_after: number;
-  facts?: Record<string, string | number | boolean | null>;
+  balance_after: Integer;
+  facts?: Record<string, string | Integer | boolean | null>;
   explanation: string;
 }
 export const ACK = { decision: "ACK", reason_codes: ["NONE"], matched_rules: [], actions: [] } as const;
@@ -36,10 +37,10 @@ export class Night {
   holdCapacity: number;
   ruleset: ActiveRuleset;
 
-  constructor(holdCapacity: number, ruleset: ActiveRuleset, accounts: { account_id: string; customer_id: string; balance: number }[]) {
+  constructor(holdCapacity: number, ruleset: ActiveRuleset, accounts: { account_id: string; customer_id: string; balance: Integer }[]) {
     this.holdCapacity = holdCapacity;
     this.ruleset = ruleset;
-    for (const a of accounts) this.accounts.set(a.account_id, { customerId: a.customer_id, balance: a.balance, frozen: false });
+    for (const a of accounts) this.accounts.set(a.account_id, { customerId: a.customer_id, balance: BigInt(a.balance), frozen: false });
   }
 
   /** Record an event as processed (history + verdict lookup). Call once per consumed seq. */
@@ -64,9 +65,9 @@ export class Night {
 
   private credit(ev: Ev): DecideBody {
     const acc = this.accounts.get(ev.account_id as string)!;
-    acc.balance += ev.amount as number;
+    acc.balance += BigInt(ev.amount as Integer);
     return {
-      decision: "APPROVE", reason_codes: ["NONE"], matched_rules: [], actions: [], balance_after: acc.balance,
+      decision: "APPROVE", reason_codes: ["NONE"], matched_rules: [], actions: [], balance_after: compactInteger(acc.balance),
       explanation: `APPROVE: incoming ${ev.type} of ${ev.amount} credited to ${ev.account_id}; no rules apply to money coming in.`,
     };
   }
@@ -74,13 +75,13 @@ export class Night {
   private moneyOut(ev: Ev): DecideBody {
     const accId = ev.account_id as string;
     const acc = this.accounts.get(accId)!;
-    const amount = ev.amount as number;
+    const amount = BigInt(ev.amount as Integer);
     if (acc.frozen) {
-      return { decision: "DECLINE", reason_codes: ["ACCOUNT_FROZEN"], matched_rules: [], actions: [], balance_after: acc.balance,
+      return { decision: "DECLINE", reason_codes: ["ACCOUNT_FROZEN"], matched_rules: [], actions: [], balance_after: compactInteger(acc.balance),
         explanation: `DECLINE: account ${accId} is frozen (ACCOUNT_FROZEN).` };
     }
     if (acc.balance < amount) {
-      return { decision: "DECLINE", reason_codes: ["INSUFFICIENT_FUNDS"], matched_rules: [], actions: [], balance_after: acc.balance,
+      return { decision: "DECLINE", reason_codes: ["INSUFFICIENT_FUNDS"], matched_rules: [], actions: [], balance_after: compactInteger(acc.balance),
         explanation: `DECLINE: available balance ${acc.balance} is lower than amount ${amount} (INSUFFICIENT_FUNDS).` };
     }
 
@@ -89,7 +90,7 @@ export class Night {
     const values = new Map<string, FactValue>();
     for (const name of this.ruleset.deps) values.set(name, computeFact(name, ev, this.history, bankView));
     const res = runRules(this.ruleset, makeResolver(ev, values));
-    const facts: Record<string, string | number | boolean | null> = {};
+    const facts: Record<string, string | Integer | boolean | null> = {};
     for (const name of this.ruleset.deps) {
       if (!isKnownFact(name)) continue;
       const v = values.get(name)!;
@@ -135,7 +136,7 @@ export class Night {
 
     const factText = Object.entries(facts).map(([k, v]) => `${k}=${fmt(v)}`).join(", ");
     return {
-      decision, reason_codes: reasons, matched_rules: matchedIds, actions, balance_after: acc.balance, facts,
+      decision, reason_codes: reasons, matched_rules: matchedIds, actions, balance_after: compactInteger(acc.balance), facts,
       explanation: `${why}; facts: ${factText || "none"}.`,
     };
   }

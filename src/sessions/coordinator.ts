@@ -1,7 +1,11 @@
-import type { Ev } from "../http/validate.ts";
+import { eventForEngine, type Ev } from "../http/validate.ts";
+import { parseExact, stringifyExact } from "../http/integers.ts";
+import { MONEY_IN_TYPES, MONEY_OUT_TYPES, type EventType } from "../rules/catalog.ts";
 import { ACK, Night } from "../engine/bank.ts";
 import { compileRuleset, emptyRuleset, type Translate, type WireRuleset } from "../rules/compile.ts";
 import type { ActiveRuleset } from "../rules/ast.ts";
+
+const moneyTypes = new Set<EventType>([...MONEY_IN_TYPES, ...MONEY_OUT_TYPES]);
 
 export interface Reply { status: number; body: unknown }
 export interface Committed { canon: string; status: number; text: string }
@@ -13,8 +17,11 @@ export interface JournalEntry {
   /** for START/UPDATE: the ruleset that became active (null when compile failed) */
   compiled: ActiveRuleset | null;
 }
-export interface Journal { append(e: JournalEntry): void }
-export const nullJournal: Journal = { append() {} };
+export type StoredEvent = JournalEntry & { payload: Ev };
+export interface Journal {
+  append(entries: JournalEntry[]): Promise<void>;
+  loadSession(sessionId: string): Promise<StoredEvent[]>;
+}
 
 interface Pending { ev: Ev; canon: string; admittedAt: number; waiters: ((r: Reply) => void)[] }
 
@@ -25,7 +32,7 @@ export function canonical(v: unknown): string {
     const o = v as Record<string, unknown>;
     return `{${Object.keys(o).sort().filter((k) => o[k] !== undefined).map((k) => `${JSON.stringify(k)}:${canonical(o[k])}`).join(",")}}`;
   }
-  return JSON.stringify(v);
+  return stringifyExact(v);
 }
 
 export interface Options {
@@ -42,6 +49,8 @@ class Session {
   committed = new Map<number, Committed>();
   pending = new Map<number, Pending>();
   draining = false;
+  needsReload = false;
+  reloading?: Promise<void>;
   gapTimer: ReturnType<typeof setTimeout> | null = null;
   gapMs = 1500;
   id: string;
@@ -52,14 +61,14 @@ const err = (status: number, code: string): Reply => ({ status, body: { error: c
 
 export class Coordinator {
   private sessions = new Map<string, Session>();
-  private journal: Journal;
+  private journal?: Journal;
   private budget: number;
   private now: () => number;
   private opts: Options;
 
   constructor(opts: Options) {
     this.opts = opts;
-    this.journal = opts.journal ?? nullJournal;
+    this.journal = opts.journal;
     this.budget = opts.compileBudgetMs ?? 6500;
     this.now = opts.now ?? Date.now;
   }
@@ -67,13 +76,14 @@ export class Coordinator {
   /** Admit one validated event and resolve with its reply once its seq has been processed. */
   submit(ev: Ev): Promise<Reply> {
     let s = this.sessions.get(ev.session_id);
+    if (s?.needsReload) return this.reloadAndSubmit(s, ev);
     const canon = canonical(ev);
 
     if (s) {
       const done = s.committed.get(ev.seq);
       if (done) {
         return Promise.resolve(done.canon === canon
-          ? { status: done.status, body: JSON.parse(done.text) }
+          ? { status: done.status, body: parseExact(done.text) }
           : err(409, "PAYLOAD_MISMATCH"));
       }
       const p = s.pending.get(ev.seq);
@@ -91,25 +101,36 @@ export class Coordinator {
       }
     }
     if (s?.night && !this.accountsKnown(s.night, ev)) return Promise.resolve(err(400, "UNKNOWN_ACCOUNT"));
-    if (ev.type === "SESSION_START" && !this.startAccountsKnown(ev)) return Promise.resolve(err(400, "UNKNOWN_ACCOUNT"));
 
     if (!s) { s = new Session(ev.session_id); this.sessions.set(ev.session_id, s); }
     const session = s;
     return new Promise<Reply>((res) => {
-      session.pending.set(ev.seq, { ev, canon, admittedAt: this.now(), waiters: [res] });
+      session.pending.set(ev.seq, { ev: eventForEngine(ev), canon, admittedAt: this.now(), waiters: [res] });
       this.kick(session);
     });
   }
 
   private accountsKnown(n: Night, ev: Ev): boolean {
-    if (typeof ev.account_id === "string" && "amount" in ev && !n.accounts.has(ev.account_id)) return false;
+    if (moneyTypes.has(ev.type) && !n.accounts.has(ev.account_id as string)) return false;
     if (ev.type === "TRANSFER" && ev.rail === "INTERNAL") {
       const cp = ev.counterparty as { account_id: string };
       if (!n.accounts.has(cp.account_id)) return false;
     }
     return true;
   }
-  private startAccountsKnown(_ev: Ev): boolean { return true; }
+  private async reloadAndSubmit(s: Session, ev: Ev): Promise<Reply> {
+    // A connection loss may mean PostgreSQL committed but its confirmation was lost.
+    // Re-read the durable session before accepting any retry or later sequence.
+    if (!s.reloading) {
+      s.reloading = this.journal!.loadSession(s.id).then(entries => {
+        if (entries.length) this.restore(entries);
+        else this.sessions.delete(s.id);
+      }).finally(() => { s.reloading = undefined; });
+    }
+    try { await s.reloading; }
+    catch { return err(503, "JOURNAL_UNAVAILABLE"); }
+    return this.submit(ev);
+  }
 
   private kick(s: Session): void {
     if (s.pending.has(s.cursor)) {
@@ -132,24 +153,39 @@ export class Coordinator {
     s.draining = true;
     try {
       while (s.pending.has(s.cursor)) {
-        const p = s.pending.get(s.cursor)!;
-        let reply: Reply;
-        let compiled: ActiveRuleset | null = null;
-        try {
-          ({ reply, compiled } = await this.process(s, p));
-        } catch (e) {
-          console.error(`[${s.id}#${p.ev.seq}] internal error`, e);
-          reply = err(500, "INTERNAL");
+        const batch: { pending: Pending; entry: JournalEntry; reply: Reply }[] = [];
+        // Take the contiguous events already waiting. Do not delay an event to fill a batch.
+        const end = s.cursor + s.pending.size;
+        for (let seq = s.cursor; seq < end; seq++) {
+          const p = s.pending.get(seq);
+          if (!p) break;
+          // Release earlier replies before waiting on an external rule compiler.
+          if (batch.length && p.ev.type === "RULES_UPDATE") break;
+          if (s.night && !this.accountsKnown(s.night, p.ev)) {
+            s.pending.delete(seq);
+            for (const w of p.waiters) w(err(400, "UNKNOWN_ACCOUNT"));
+            break;
+          }
+          const { reply, compiled } = await this.process(s, p);
+          const entry = { sessionId: s.id, seq, type: p.ev.type, ts: p.ev.ts, canon: p.canon,
+            status: reply.status, text: stringifyExact(reply.body), compiled };
+          batch.push({ pending: p, entry, reply });
         }
-        const text = JSON.stringify(reply.body);
-        if (reply.status !== 500) {
-          s.committed.set(p.ev.seq, { canon: p.canon, status: reply.status, text });
-          this.journal.append({ sessionId: s.id, seq: p.ev.seq, type: p.ev.type, ts: p.ev.ts, canon: p.canon, status: reply.status, text, compiled });
+        if (!batch.length) continue;
+        if (this.journal) await this.journal.append(batch.map(item => item.entry));
+        for (const { pending, entry, reply } of batch) {
+          s.committed.set(entry.seq, { canon: entry.canon, status: entry.status, text: entry.text });
+          s.pending.delete(entry.seq);
+          s.cursor = entry.seq + 1;
+          for (const w of pending.waiters) w(reply);
         }
-        s.pending.delete(p.ev.seq);
-        s.cursor++;
-        for (const w of p.waiters) w(reply);
       }
+    } catch (error) {
+      console.error(`[${s.id}#${s.cursor}] commit failed`, (error as Error).message);
+      // This night has speculative changes. Keep it inaccessible until rebuilt.
+      s.needsReload = Boolean(this.journal);
+      for (const p of s.pending.values()) for (const w of p.waiters) w(err(503, "JOURNAL_UNAVAILABLE"));
+      s.pending.clear();
     } finally {
       s.draining = false;
       this.armGap(s);
@@ -187,12 +223,12 @@ export class Coordinator {
   // ---------------------------------------------------------------- recovery
 
   /** Rebuild a session from its journal (entries in seq order) without calling the compiler. */
-  restore(entries: (JournalEntry & { payload: Ev })[]): void {
+  restore(entries: StoredEvent[]): void {
     if (!entries.length) return;
     const s = new Session(entries[0]!.sessionId);
-    this.sessions.set(s.id, s);
+    if (entries[0]!.type !== "SESSION_START") throw new Error(`Missing start for session ${s.id}`);
     for (const e of entries) {
-      const ev = e.payload;
+      const ev = eventForEngine(e.payload);
       if (ev.type === "SESSION_START") {
         const cfg = ev.config as { hold_capacity_per_hour: number; gap_timeout_ms: number; accounts: never[]; rules: WireRuleset };
         s.gapMs = cfg.gap_timeout_ms;
@@ -205,6 +241,7 @@ export class Coordinator {
       s.committed.set(e.seq, { canon: e.canon, status: e.status, text: e.text });
       s.cursor = e.seq + 1;
     }
+    this.sessions.set(s.id, s);
   }
 
   stats() {

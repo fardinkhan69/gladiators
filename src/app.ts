@@ -1,3 +1,4 @@
+import { stringifyExact } from "./http/integers.ts";
 import express from "express";
 import { parseEvent, ValidationError } from "./http/validate.ts";
 import type { Coordinator } from "./sessions/coordinator.ts";
@@ -22,7 +23,7 @@ export function createApp(coord: Coordinator) {
     }
     try {
       const reply = await coord.submit(ev);
-      res.status(reply.status).json(reply.body);
+      res.status(reply.status).type("json").send(stringifyExact(reply.body));
     } catch (e) {
       console.error("decide failed", e);
       res.status(500).json({ error: "INTERNAL" });

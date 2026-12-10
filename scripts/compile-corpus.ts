@@ -34,18 +34,23 @@ if (process.env.POOL_MODE) {
     const rs = { version: "c", default: { decision: "APPROVE", reason: "NONE" }, rules: CASES.map((c, i) => ({ id: `R${String(i).padStart(2, "0")}`, priority: i, enabled: true, text: c.text + (round ? " ".repeat(round) : "") })) };
     const t0 = Date.now();
     try {
-      const active = await compileRuleset(rs, makeTranslator(), Date.now() + 6500);
+      const active = await compileRuleset(rs, makeTranslator(), t0 + Number(process.env.COMPILE_BUDGET_MS ?? 6500));
       const ok = active.rules.filter((r, i) => { const c = CASES[i]!; return isDeepStrictEqual(r.when, c.when) && r.decision === c.decision && r.reason === c.reason && r.freeze === c.freeze && r.stop === c.stop; }).length;
+      if (ok !== CASES.length) process.exitCode = 1;
       console.log(`POOL round ${round}: ${ok}/${CASES.length} in ${Date.now() - t0}ms`);
       active.rules.forEach((r, i) => { const c = CASES[i]!; if (!(isDeepStrictEqual(r.when, c.when) && r.decision === c.decision && r.reason === c.reason && r.freeze === c.freeze && r.stop === c.stop)) console.log("   miss", i, JSON.stringify(r)); });
-    } catch (e) { console.log(`POOL round ${round}: FAILED after ${Date.now() - t0}ms: ${(e as Error).message.slice(0, 300)}`); }
+    } catch (e) {
+      process.exitCode = 1;
+      console.error(`POOL round ${round}: FAILED after ${Date.now() - t0}ms: ${(e as Error).message.slice(0, 300)}`);
+    }
   }
-  process.exit(0);
+  process.exit(process.exitCode ?? 0);
 }
 
 const providers: Provider[] = process.argv.slice(2).length
   ? process.argv.slice(2).map(providerFromSpec).filter((p): p is Provider => !!p) : defaultProviders();
 
+if (!providers.length) throw new Error("No configured provider for corpus verification");
 await Promise.all(providers.map(async (p) => {
   const t0 = Date.now();
   try {
@@ -57,8 +62,10 @@ await Promise.all(providers.map(async (p) => {
       if (good) ok++;
       else console.log(`  [${p.name}] case ${i} WRONG: ${JSON.stringify(r)}`);
     });
+    if (ok !== CASES.length) process.exitCode = 1;
     console.log(`${p.name}: ${ok}/${CASES.length} in ${Date.now() - t0}ms`);
   } catch (e) {
-    console.log(`${p.name}: ERROR ${(e as Error).message.slice(0, 160)} after ${Date.now() - t0}ms`);
+    process.exitCode = 1;
+    console.error(`${p.name}: ERROR ${(e as Error).message.slice(0, 160)} after ${Date.now() - t0}ms`);
   }
 }));

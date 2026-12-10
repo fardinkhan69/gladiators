@@ -21,10 +21,11 @@ node scripts/replay-n0.ts http://localhost:3000            # live Night 0 replay
 node --env-file=.env scripts/compile-corpus.ts             # live translation accuracy per provider
 ```
 
-Environment: `DATABASE_URL` (Neon, optional — enables the journal and restart recovery), `PORT`, and the rule compiler's LLM:
+Environment: `DATABASE_URL` (PostgreSQL, required for the running service), `PORT`, and the rule compiler's LLM:
 
 - **OpenAI-standard (default path):** `LLM_API_KEY`, `LLM_MODEL`, `LLM_BASE_URL` (any `/chat/completions` API; if empty, `sk-or-…` keys go to OpenRouter, others to OpenAI). Switch providers by changing the key and base URL.
-- `COMPILE_BUDGET_MS` (default 6500): raise it for slow free models.
+- The supplied configuration starts DeepSeek Flash on Tokens.bd immediately. Gemini Flash Lite can take over when the primary is slow or its concurrency limit is reached. Set the Tokens.bd and Google keys on the service host to reproduce this configuration.
+- `COMPILE_BUDGET_MS=6500` reserves time for the journal and HTTP response within the grader's eight-second limit. `COMPILE_CHUNK=3` groups up to three new rule texts in each provider request.
 - `LLM_POOL` (optional, overrides `LLM_MODEL`): comma list of `openai:<model>` / `google:<model>` / `groq:<model>`, `@<ms>` = start as a delayed hedge. `google:`/`groq:` need `GOOGLE_GENERATIVE_AI_API_KEY` / `GROQ_API_KEY`.
 
 ## Deploy (Render, Docker)
@@ -37,4 +38,4 @@ Environment: `DATABASE_URL` (Neon, optional — enables the journal and restart 
 
 ## Architecture in one paragraph
 
-`POST /decide` → strict validator (exact 400 codes) → per-night coordinator (pending map keyed by seq, one drain loop, gap timer, duplicate/409 by canonical JSON) → START/UPDATE compile the English rules once per text through a hedged LLM pool into a JSON condition tree (cached) → every other event runs a pure deterministic transition (`src/engine`): credits, frozen/funds gates, rule scan with strict operators, hold capacity per Dhaka hour, freeze, ledger effects, analyst verdicts. Each consumed seq is appended to a Postgres journal in the background; on boot the journal is replayed (no AI calls) to restore every night.
+`POST /decide` → strict validator (exact 400 codes) → per-night coordinator (pending map keyed by seq, one drain loop, gap timer, duplicate/409 by canonical JSON) → START/UPDATE compile the English rules once per text through a hedged LLM pool into a JSON condition tree (cached) → every other event runs a pure deterministic transition (`src/engine`): credits, frozen/funds gates, rule scan with strict operators, hold capacity per Dhaka hour, freeze, ledger effects, analyst verdicts. The coordinator commits consecutive ready events for each night in one PostgreSQL write before releasing their replies. After a failed write, a retry reloads that night from its journal. Startup replays the journal before opening the HTTP listener.

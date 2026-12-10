@@ -14,7 +14,7 @@ async function send(seq: number) {
   const d = bySeq.get(seq)!;
   const ev = { ...d.event, session_id: `${d.event.session_id}${suffix}` };
   const t0 = Date.now();
-  const r = await fetch(`${base}/decide`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(ev) });
+  const r = await fetch(`${base}/decide`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(ev), signal: AbortSignal.timeout(8000) });
   const body = await r.json();
   const ok = r.status === d.status && isDeepStrictEqual(body, d.body);
   if (!ok) failures++;
@@ -22,8 +22,10 @@ async function send(seq: number) {
 }
 
 const h0 = Date.now();
-const h = await fetch(`${base}/health`);
-console.log(`health ${h.status} ${Date.now() - h0}ms ${await h.text()}`);
+const h = await fetch(`${base}/health`, { signal: AbortSignal.timeout(90000) });
+const health = await h.json();
+if (h.status !== 200 || !isDeepStrictEqual(health, { status: "ok" })) throw new Error("Health check failed");
+console.log(`health ${h.status} ${Date.now() - h0}ms ${JSON.stringify(health)}`);
 await send(1);
 await send(2);
 const p4 = send(4);

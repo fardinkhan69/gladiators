@@ -1,3 +1,4 @@
+import { isNumeric } from "../http/integers.ts";
 import type { ActiveRuleset, CompiledRule, Condition, JsonValue } from "../rules/ast.ts";
 import type { Decision } from "../rules/catalog.ts";
 import { MISSING, getPath, type FactValue } from "./features.ts";
@@ -6,7 +7,7 @@ import type { Ev } from "../http/validate.ts";
 export type Resolver = (fact: string) => FactValue;
 
 const sameScalar = (a: FactValue, b: JsonValue): boolean =>
-  a !== MISSING && b !== null && typeof b !== "object" && typeof a === typeof b && a === b;
+  isNumeric(a) && isNumeric(b) ? a == b : a === b;
 
 const norm = (s: string) => s.normalize("NFC").toLowerCase();
 
@@ -15,11 +16,11 @@ export function evalLeaf(v: FactValue, op: string, value: JsonValue): boolean {
   if (v === MISSING) return false;
   switch (op) {
     case "eq": return sameScalar(v, value);
-    case "neq": return value !== null && typeof value !== "object" && typeof v === typeof value && v !== value;
-    case "gt": return typeof v === "number" && typeof value === "number" && v > value;
-    case "gte": return typeof v === "number" && typeof value === "number" && v >= value;
-    case "lt": return typeof v === "number" && typeof value === "number" && v < value;
-    case "lte": return typeof v === "number" && typeof value === "number" && v <= value;
+    case "neq": return (typeof v === typeof value || (isNumeric(v) && isNumeric(value))) && !sameScalar(v, value);
+    case "gt": return isNumeric(v) && isNumeric(value) && v > value;
+    case "gte": return isNumeric(v) && isNumeric(value) && v >= value;
+    case "lt": return isNumeric(v) && isNumeric(value) && v < value;
+    case "lte": return isNumeric(v) && isNumeric(value) && v <= value;
     case "in": return Array.isArray(value) && value.some((x) => sameScalar(v, x));
     case "not_in": return Array.isArray(value) && !value.some((x) => sameScalar(v, x));
     case "contains_any": {

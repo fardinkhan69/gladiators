@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { DECISIONS, OPERATORS, RULE_REASONS, type Decision, type Operator, type RuleReason } from "./catalog.ts";
 
-export type JsonValue = string | number | boolean | null | JsonValue[] | { [k: string]: JsonValue };
+export type JsonValue = string | number | bigint | boolean | null | JsonValue[] | { [k: string]: JsonValue };
 
 export type Condition =
   | { fact: string; op: Operator; value: JsonValue }
@@ -29,7 +29,7 @@ export interface ActiveRuleset {
 }
 
 const jsonValue: z.ZodType<JsonValue> = z.lazy(() =>
-  z.union([z.string(), z.number(), z.boolean(), z.null(), z.array(jsonValue), z.record(z.string(), jsonValue)]));
+  z.union([z.string(), z.number(), z.bigint(), z.boolean(), z.null(), z.array(jsonValue), z.record(z.string(), jsonValue)]));
 
 const conditionSchema: z.ZodType<Condition> = z.lazy(() =>
   z.union([

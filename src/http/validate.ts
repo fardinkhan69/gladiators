@@ -1,3 +1,4 @@
+import { parseExact } from "./integers.ts";
 import { EVENT_TYPES, RULE_REASONS, type EventType } from "../rules/catalog.ts";
 
 export type ErrorCode = "MALFORMED_JSON" | "MISSING_FIELD" | "INVALID_FIELD" | "UNKNOWN_TYPE";
@@ -18,7 +19,7 @@ export interface Ev {
 }
 
 type Spec =
-  | "string" | "int" | "nonneg" | "posint" | "bool" | "ts" | "date|null" | "nullable-string"
+  | "money" | "opening" | "string" | "int" | "nonneg" | "posint" | "bool" | "ts" | "date|null" | "nullable-string"
   | { enum: readonly string[] }
   | { obj: Fields }
   | { arr: Spec };
@@ -53,7 +54,7 @@ const CUSTOMER: Spec = { obj: {
   age_band: req({ enum: ["18-25", "26-35", "36-45", "46-59", "60+"] }),
   account_age_days: req("nonneg"),
   last_active_days: req("nonneg"),
-  avg_monthly_out: req("nonneg"),
+  avg_monthly_out: req("opening"),
   home_geo: req("string"),
 } };
 
@@ -68,13 +69,13 @@ const RULESET: Spec = { obj: {
   } } }),
 } };
 
-const MONEY = { customer: req(CUSTOMER), account_id: req("string"), amount: req("posint") };
+const MONEY = { customer: req(CUSTOMER), account_id: req("string"), amount: req("money") };
 
 const BY_TYPE: Record<EventType, Fields> = {
   SESSION_START: { config: req({ obj: {
     night_start: req("ts"), night_end: req("ts"),
     hold_capacity_per_hour: req("nonneg"), gap_timeout_ms: req("nonneg"),
-    accounts: req({ arr: { obj: { account_id: req("string"), customer_id: req("string"), balance: req("nonneg") } } }),
+    accounts: req({ arr: { obj: { account_id: req("string"), customer_id: req("string"), balance: req("opening") } } }),
     rules: req(RULESET),
   } }) },
   RULES_UPDATE: { rules: req(RULESET) },
@@ -111,6 +112,11 @@ function check(v: unknown, spec: Spec, path: string): void {
       case "string": if (typeof v !== "string") bad(); return;
       case "nullable-string": if (v !== null && typeof v !== "string") bad(); return;
       case "bool": if (typeof v !== "boolean") bad(); return;
+      case "opening":
+      case "money":
+        if (typeof v !== "bigint" && !(typeof v === "number" && Number.isSafeInteger(v))) return bad();
+        if (v < (spec === "money" ? 1 : 0)) bad();
+        return;
       case "int": if (typeof v !== "number" || !Number.isSafeInteger(v)) bad(); return;
       case "nonneg": if (typeof v !== "number" || !Number.isSafeInteger(v) || v < 0) bad(); return;
       case "posint": if (typeof v !== "number" || !Number.isSafeInteger(v) || v <= 0) bad(); return;
@@ -148,7 +154,7 @@ function checkFields(o: Record<string, unknown>, fields: Fields, path: string): 
 /** Parse raw text into a validated event or throw ValidationError. */
 export function parseEvent(raw: string): Ev {
   let body: unknown;
-  try { body = JSON.parse(raw); } catch { throw new ValidationError("MALFORMED_JSON", ""); }
+  try { body = parseExact(raw); } catch { throw new ValidationError("MALFORMED_JSON", ""); }
   if (!isObj(body)) throw new ValidationError("MALFORMED_JSON", "");
   return validateEvent(body);
 }
@@ -173,4 +179,26 @@ export function validateEvent(body: Record<string, unknown>): Ev {
   checkFields(body, envelope, "");
   checkFields(body, fields, "");
   return body as Ev;
+}
+
+// Duplicate identity uses the complete payload. Only schema fields enter the engine.
+export function eventForEngine(ev: Ev): Ev {
+  const { session_id, seq, type, ts, received_at } = ev;
+  const result: Ev = { session_id, seq, type, ts, received_at };
+  for (const [key, field] of Object.entries(BY_TYPE[type])) {
+    if (Object.hasOwn(ev, key)) result[key] = declaredValue(ev[key], field.spec);
+  }
+  return result;
+}
+
+function declaredValue(value: unknown, spec: Spec): unknown {
+  if (typeof spec !== "object") return value;
+  if ("arr" in spec) return (value as unknown[]).map(item => declaredValue(item, spec.arr));
+  if ("obj" in spec) {
+    const object = value as Record<string, unknown>;
+    return Object.fromEntries(Object.entries(spec.obj)
+      .filter(([key]) => Object.hasOwn(object, key))
+      .map(([key, field]) => [key, declaredValue(object[key], field.spec)]));
+  }
+  return value;
 }

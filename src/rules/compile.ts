@@ -1,10 +1,11 @@
+import { parseExact } from "../http/integers.ts";
 import { generateText, type LanguageModel } from "ai";
 import { createGoogleGenerativeAI } from "@ai-sdk/google";
 import { createGroq } from "@ai-sdk/groq";
-import { BUILTINS, EVENT_FIELDS, FEATURES, describeFeature, isKnownFact } from "./catalog.ts";
+import { BUILTINS, EVENT_FIELDS, FEATURES, FEATURE_BY_NAME, describeFeature, isKnownFact } from "./catalog.ts";
 import { collectFacts, depth, modelOutputSchema, simplify, sortRules, type ActiveRuleset, type CompiledRule, type Condition, type ModelRule } from "./ast.ts";
 
-export const PROMPT_REVISION = "p2";
+export const PROMPT_REVISION = "p3";
 
 // ---------------------------------------------------------------- prompt
 
@@ -35,6 +36,7 @@ VALUES
 - Booleans true/false, null is null. If the text names a different type ("the number 1", "the string \\"7000\\""), use exactly that JSON type ("value": 1 or "value": "7000") even if it can never match.
 - "a transfer to a payee they have never paid before" -> {"fact":"counterparty.is_new","op":"eq","value":true}. Do NOT add an extra event.type check for it.
 - Only add an event.type condition when the text explicitly restricts the kind of event (e.g. "it is a card payment" -> {"fact":"event.type","op":"eq","value":"CARD_TXN"}).
+- A count with a filter is one feature. Apply the stated count threshold to that filtered feature, never split it into an unfiltered count and a separate existence test.
 
 KEYWORDS
 Pick the ONE keyword whose meaning matches exactly: same event kinds, same key (account / customer / card / device / payee), same filter, same window in minutes, and whether the current event counts ("before this one" = current does not count; "including this one" = current counts). If the text names something no keyword defines (a risk score, a window that is not listed, an unknown field), use the fact "unknown.<short_snake_case_name>" for that leaf and keep its op and value. Never invent a f.* name that is not listed. Irregular names: failed logins in the 25 minutes before -> f.failed_25m (there is NO f.failed_logins_25m); outgoing payments count in the 60 minutes before -> f.out_cnt_60m (there is NO f.out_count_60m).
@@ -61,6 +63,38 @@ Return ONLY a JSON object {"rules":[...]} with exactly one entry per input rule,
 
 export function userPrompt(texts: string[]): string {
   return texts.map((t, i) => `Rule ${i}: ${JSON.stringify(t)}`).join("\n");
+}
+
+// Quoted memos and names are data, even when they contain a number or duration.
+function unquoted(text: string): string { return text.replace(/"(?:\\.|[^"\\])*"/g, ""); }
+
+function minuteValues(text: string): Set<number> {
+  const prose = unquoted(text);
+  return new Set(Array.from(prose.matchAll(/\b(\d+)(?:\s+|-)minutes?\b/gi), m => Number(m[1])));
+}
+
+function checkQuantities(c: Condition, minutes: Set<number>, numbers: Set<string>): Condition {
+  if ("fact" in c) {
+    // The rule language spells every numeric comparison value in digits.
+    const values = Array.isArray(c.value) ? c.value : [c.value];
+    for (const v of values) {
+      if ((typeof v === "number" || typeof v === "bigint") && !numbers.has(String(v))) {
+        throw new Error(`Model introduced an unstated comparison value of ${v}`);
+      }
+    }
+    const window = FEATURE_BY_NAME.get(c.fact)?.window;
+    if (window == null || !minutes.size || minutes.has(window)) return c;
+    const [stated] = minutes;
+    if (minutes.size === 1 && !FEATURES.some(f => f.window === stated)) {
+      // No published windowed feature could express this duration. Preserve the
+      // comparison and group structure so is_missing and not still work correctly.
+      return { ...c, fact: "unknown." + c.fact.slice(2).replace(/_\d+m(?=_|$)/, `_${stated}m`) };
+    }
+    throw new Error(`Model selected ${c.fact} without its ${window}-minute window in the rule`);
+  }
+  if ("not" in c) return { not: checkQuantities(c.not, minutes, numbers) };
+  if ("all" in c) return { all: c.all.map(k => checkQuantities(k, minutes, numbers)) };
+  return { any: c.any.map(k => checkQuantities(k, minutes, numbers)) };
 }
 
 // ---------------------------------------------------------------- providers
@@ -157,7 +191,7 @@ export function defaultProviders(): Provider[] {
 export function extractJson(text: string): unknown {
   const s = text.indexOf("{"), e = text.lastIndexOf("}");
   if (s < 0 || e <= s) throw new Error("no JSON object in model output");
-  return JSON.parse(text.slice(s, e + 1));
+  return parseExact(text.slice(s, e + 1));
 }
 
 /** Parse + validate one model reply for `n` rules. Throws on any defect. */
@@ -181,18 +215,22 @@ export function hasInventedFacts(c: Condition): boolean {
 }
 
 export async function callProvider(p: Provider, texts: string[], signal: AbortSignal): Promise<ModelRule[]> {
-  if (p.call) return parseModelReply(await p.call(SYSTEM_PROMPT, userPrompt(texts), signal), texts.length);
-  if (!p.model) throw new Error(`${p.name}: no model`);
-  const { text } = await generateText({
-    model: p.model,
+  const prompt = userPrompt(texts);
+  if (!p.call && !p.model) throw new Error(`${p.name}: no model`);
+  const text = p.call ? await p.call(SYSTEM_PROMPT, prompt, signal) : (await generateText({
+    model: p.model!,
     system: SYSTEM_PROMPT,
-    prompt: userPrompt(texts),
+    prompt,
     temperature: 0,
     maxRetries: 0,
     abortSignal: signal,
     providerOptions: p.options as never,
+  })).text;
+  return parseModelReply(text, texts.length).map(rule => {
+    const source = texts[rule.i]!;
+    const numbers = new Set(Array.from(unquoted(source).matchAll(/-?\d+/g), m => BigInt(m[0]).toString()));
+    return { ...rule, when: checkQuantities(rule.when, minuteValues(source), numbers) };
   });
-  return parseModelReply(text, texts.length);
 }
 
 /** Race all providers; first fully valid reply wins. Rejects if all fail or the deadline passes. */
